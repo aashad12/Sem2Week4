@@ -1,0 +1,101 @@
+﻿using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Sem2Week4.Data;
+using Sem2Week4.Data.Entities;
+using Sem2Week4.Dto.Request;
+using Sem2Week4.Dto.Response;
+using Sem2Week4.Services.Interfaces;
+using System.Transactions;
+
+namespace Sem2Week4.Services.Implementations
+
+{
+    public class AuthService(UserManager<User> userManager,
+        AppDbContext dbContext,
+        SignInManager<User> signInManager
+        ) : IAuthService 
+    {
+        public async Task<RegistrationResponse> RegisterUserAsync(RegisterUserDto registerUserDto)
+        {
+
+            var transaction = await dbContext.Database.BeginTransactionAsync();
+
+            try
+            {
+                User user = new User
+                {
+                    FirstName = registerUserDto.FirstName,
+                    LastName = registerUserDto.LastName,
+                    Email = registerUserDto.Email,
+                    Age = registerUserDto.Age,
+                    PhoneNumber = registerUserDto.Phone
+
+                };
+                var registerResult = await userManager.CreateAsync(user, registerUserDto.Password);
+
+                if (registerResult.Succeeded)
+                {
+                    return new RegistrationResponse
+                    {
+                        Success = false,
+                        Message = registerResult.ToString()
+                    };
+
+                }
+                var roleResult = await userManager.AddToRoleAsync(user, "Student");
+                if (!roleResult.Succeeded)
+                {
+                    await transaction.RollbackAsync();
+                    return new RegistrationResponse
+                    {
+                        Success = false,
+                        Message = roleResult.ToString()
+                    };
+
+                }
+                await transaction.CommitAsync();
+                return new RegistrationResponse
+                {
+                    Success = true,
+                    Message = "User registered successfully"
+                };
+            }
+            catch (Exception )
+            {
+                await transaction.RollbackAsync();
+                throw;
+
+
+            }
+        }
+        public async Task <LoginResponse>Login(LoginDto loginDto)
+        {
+            User? user = await userManager.FindByEmailAsync(loginDto.Email);
+            if (user == null)
+            {
+                return new LoginResponse
+                {
+                    Success = false,
+                    Message = "User not found"
+                };
+            }
+
+            var signInResult = await signInManager.CheckPasswordSignInAsync(user, loginDto.Password, lockoutOnFailure: true); //5 choti try garyo vane 5 min samma log out time hunxa
+            if (!signInResult.Succeeded)
+            {
+                return new LoginResponse
+                {
+                    Success = false,
+                    Message = "Password didn't match"
+                };
+            }
+            return new LoginResponse {
+                Success = true,
+                Message = "Login successful",
+                Token = ""
+            };
+        }
+    }
+}
